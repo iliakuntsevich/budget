@@ -233,7 +233,6 @@ form.f .field input,form.f .field select{background:var(--surface)}
 .sheet-btns{display:flex;gap:8px;flex-wrap:wrap}
 .form-err{color:var(--danger);font-size:13px}
 .place-btn{display:inline-flex;align-items:center;gap:5px;font-weight:600;color:var(--accent);padding:8px 10px}
-.task{grid-template-columns:auto minmax(0,1fr) auto auto!important}
 .task-body{display:flex;flex-direction:column;gap:2px;min-width:0}
 .task-place{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:0;color:var(--muted);font-size:12px;text-align:left;cursor:pointer;min-width:0}
 .task-place span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -275,6 +274,21 @@ form.f .field input,form.f .field select{background:var(--surface)}
 .task-list{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column}
 .task{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .task:last-child{border-bottom:0}
+/* важность и перетаскивание задач */
+:root{--prio-high:#F08A24;--prio-mid:#4FB3E8}
+.task{grid-template-columns:auto auto auto minmax(0,1fr) auto auto!important;border-left:3px solid transparent;padding-left:4px!important;border-radius:4px}
+.task.p-high{border-left-color:var(--prio-high);background:color-mix(in srgb,var(--prio-high) 9%,transparent)}
+.task.p-mid{border-left-color:var(--prio-mid);background:color-mix(in srgb,var(--prio-mid) 9%,transparent)}
+.task-grip{border:0;background:none;color:var(--muted);cursor:grab;padding:4px 2px;touch-action:none;font-size:14px;line-height:1;opacity:.5;border-radius:4px}
+.task-grip:hover,.task-grip:focus-visible{opacity:1}
+.task-grip[disabled]{visibility:hidden}
+.task.dragging{opacity:.85;box-shadow:0 4px 14px rgba(0,0,0,.18);background:var(--surface);position:relative;z-index:2}
+.task-list.drag-on,.task-list.drag-on *{cursor:grabbing!important;user-select:none}
+.task-prio{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--line);background:var(--surface);padding:0;cursor:pointer;flex:none}
+.task-prio:hover{border-color:var(--muted)}
+.task-prio.p-high{background:var(--prio-high);border-color:var(--prio-high)}
+.task-prio.p-mid{background:var(--prio-mid);border-color:var(--prio-mid)}
+.task.is-done .task-prio{opacity:.5}
 .task-check{width:20px;height:20px;border-radius:50%;border:2px solid var(--line);background:var(--surface);padding:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;color:transparent;font-size:12px;line-height:1}
 .task-check:hover{border-color:var(--income);color:var(--income)}
 .task.is-done .task-check{background:var(--income);border-color:var(--income);color:var(--surface)}
@@ -847,26 +861,68 @@ function payPeriod(i){
   return[salaryDate(y,m),addDays(salaryDate(n.getFullYear(),n.getMonth()),-1)];
 }
 const PNUM={};
+let DRAG=null;
+const tkey=t=>t.ord??t.created??0;
+const PRIO_NEXT={"":"mid",mid:"high",high:""};
+const PRIO_NAME={"":"обычная",mid:"средняя (голубая)",high:"высокая (оранжевая)"};
 function renderTasks(){
   const list=$("taskList");
   if(list.contains(document.activeElement)&&document.activeElement.classList.contains("task-edit"))return;
+  if(DRAG){DRAG.stale=true;return}
   const all=state.tasks||[];
-  const act=all.filter(t=>!t.done).sort((a,b)=>(a.created||0)-(b.created||0));
+  const act=all.filter(t=>!t.done).sort((a,b)=>tkey(a)-tkey(b));
   const dn=all.filter(t=>t.done).sort((a,b)=>(b.doneAt||0)-(a.doneAt||0));
   for(const k in PNUM)delete PNUM[k];let pn=0;for(const t of act)if(t.place)PNUM[t.id]=++pn;
   $("taskCount").textContent=act.length?act.length+" "+plural(act.length,"задача","задачи","задач")+(dn.length?" · "+dn.length+" выполн.":""):(dn.length?"все выполнены":"");
-  const row=t=>`<li class="task ${t.done?"is-done":""}" data-id="${esc(t.id)}">
+  const row=t=>{const pr=t.prio==="high"||t.prio==="mid"?t.prio:"";return `<li class="task ${t.done?"is-done":""} ${pr?"p-"+pr:""}" data-id="${esc(t.id)}">
+    <button type="button" class="task-grip" data-id="${esc(t.id)}" ${t.done?"disabled":""} aria-label="Переместить: ${esc(t.title)}. Стрелки вверх и вниз" title="Перетащите, чтобы поменять порядок">⠿</button>
+    <button type="button" class="task-prio ${pr?"p-"+pr:""}" data-act="task-prio" data-id="${esc(t.id)}" aria-label="Важность: ${PRIO_NAME[pr]}. Нажмите, чтобы сменить" title="Важность: ${PRIO_NAME[pr]}. Нажмите, чтобы сменить"></button>
     <button type="button" class="task-check" data-act="task-done" data-id="${esc(t.id)}" aria-pressed="${!!t.done}" aria-label="${t.done?"Вернуть в работу":"Выполнено"}: ${esc(t.title)}" title="${t.done?"Вернуть в работу":"Отметить выполненной"}">✓</button>
     <div class="task-body">${ui.taskEdit===t.id?`<input class="task-edit" data-id="${esc(t.id)}" value="${esc(t.title)}" maxlength="300" aria-label="Изменить задачу">`:`<button type="button" class="task-title" data-act="task-edit" data-id="${esc(t.id)}" title="Нажмите, чтобы изменить">${esc(t.title)}</button>`}
     ${t.place?`<button type="button" class="task-place" data-act="map-focus" data-id="${esc(t.id)}" title="Показать на карте">${!t.done&&PNUM[t.id]?`<b>${PNUM[t.id]}</b>`:`<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>`}<span>${esc(t.place.label||"точка на карте")}</span></button>`:""}</div>
     <button type="button" class="task-pin ${t.place?"has":""}" data-act="place-edit" data-id="${esc(t.id)}" aria-label="${t.place?"Изменить место":"Указать место"}" title="${t.place?"Изменить место":"Указать место на карте"}"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg></button>
-    <button type="button" class="task-del" data-act="task-del" data-id="${esc(t.id)}" aria-label="Удалить задачу" title="Удалить">✕</button></li>`;
+    <button type="button" class="task-del" data-act="task-del" data-id="${esc(t.id)}" aria-label="Удалить задачу" title="Удалить">✕</button></li>`};
   list.innerHTML=all.length?act.map(row).join("")+dn.map(row).join(""):`<li class="empty">Задач нет. Впишите первую в поле выше.</li>`;
 }
 function taskToggle(id){
   mutate(s=>{const t=s.tasks.find(x=>x.id===id);if(!t)return;
     if(t.done){delete t.done;delete t.doneAt}else{t.done=true;t.doneAt=Date.now()}});
 }
+function taskPrio(id){mutate(s=>{const t=s.tasks.find(x=>x.id===id);if(!t)return;const n=PRIO_NEXT[t.prio==="high"||t.prio==="mid"?t.prio:""];if(n)t.prio=n;else delete t.prio})}
+function nextOrd(){let m=0;for(const t of state.tasks||[])m=Math.max(m,tkey(t));return m+1}
+/* порядок: перетаскивание за ⠿ (мышь и палец) и стрелки с клавиатуры */
+function saveOrder(ids){mutate(s=>{ids.forEach((id,i)=>{const t=s.tasks.find(x=>x.id===id);if(t)t.ord=i+1})})}
+function activeIds(){return [...$("taskList").querySelectorAll(".task:not(.is-done)")].map(li=>li.dataset.id)}
+$("taskList").addEventListener("pointerdown",ev=>{
+  const g=ev.target.closest(".task-grip");if(!g||g.disabled||ev.button>0)return;
+  ev.preventDefault();const li=g.closest(".task");
+  DRAG={li,id:li.dataset.id,start:activeIds().join(),pid:ev.pointerId,y:ev.clientY,stale:false};
+  try{g.setPointerCapture(ev.pointerId)}catch(e){}li.classList.add("dragging");$("taskList").classList.add("drag-on");
+});
+$("taskList").addEventListener("pointermove",ev=>{
+  if(!DRAG||ev.pointerId!==DRAG.pid)return;
+  const list=$("taskList"),li=DRAG.li,y=ev.clientY;DRAG.y=y;
+  const r=list.getBoundingClientRect();
+  if(y<r.top+24)list.scrollTop-=8;else if(y>r.bottom-24)list.scrollTop+=8;
+  const others=[...list.querySelectorAll(".task:not(.is-done)")].filter(x=>x!==li);
+  let before=null;for(const o of others){const q=o.getBoundingClientRect();if(y<q.top+q.height/2){before=o;break}}
+  if(before){if(li.nextElementSibling!==before)list.insertBefore(li,before)}
+  else{const last=others[others.length-1];if(last&&last.nextElementSibling!==li)last.after(li)}
+});
+function endDrag(ev){
+  if(!DRAG||(ev&&ev.pointerId!==DRAG.pid))return;
+  const d=DRAG;DRAG=null;d.li.classList.remove("dragging");$("taskList").classList.remove("drag-on");
+  const ids=activeIds();
+  if(ids.join()!==d.start)saveOrder(ids);else if(d.stale)renderTasks();
+}
+$("taskList").addEventListener("pointerup",endDrag);
+$("taskList").addEventListener("pointercancel",endDrag);
+$("taskList").addEventListener("keydown",ev=>{
+  const g=ev.target.closest&&ev.target.closest(".task-grip");if(!g||(ev.key!=="ArrowUp"&&ev.key!=="ArrowDown"))return;
+  ev.preventDefault();const ids=activeIds(),i=ids.indexOf(g.dataset.id),j=i+(ev.key==="ArrowUp"?-1:1);
+  if(i<0||j<0||j>=ids.length)return;[ids[i],ids[j]]=[ids[j],ids[i]];saveOrder(ids);
+  const ng=$("taskList").querySelector(`.task-grip[data-id="${CSS.escape(g.dataset.id)}"]`);if(ng)ng.focus();
+});
 function taskRemove(id){mutate(s=>{s.tasks=s.tasks.filter(x=>x.id!==id)})}
 function taskSave(inp){
   const id=inp.dataset.id,v=inp.value.trim();ui.taskEdit=null;
@@ -998,6 +1054,7 @@ document.addEventListener("click",ev=>{
     case"refresh":refresh();break;
     case"task-done":taskToggle(id);break;
     case"task-del":taskRemove(id);break;
+    case"task-prio":taskPrio(id);break;
     case"place-new":openPlace({title:$("taskInput").value.trim()});break;
     case"place-edit":{const t=state.tasks.find(x=>x.id===id);if(t)openPlace({task:t});break}
     case"pl-close":closePlace();break;
@@ -1158,7 +1215,7 @@ async function refresh(){
 }
 $("taskForm").addEventListener("submit",ev=>{ev.preventDefault();
   const v=$("taskInput").value.trim();if(!v)return;
-  mutate(s=>{s.tasks.push({id:uid(),title:v,created:Date.now()})});
+  mutate(s=>{s.tasks.push({id:uid(),title:v,created:Date.now(),ord:nextOrd()})});
   $("taskInput").value="";$("taskInput").focus();
   const tl=$("taskList");tl.scrollTop=tl.scrollHeight;
 });
@@ -1182,7 +1239,7 @@ function gmapsUrl(p){return "https://www.google.com/maps/dir/?api=1&destination=
 function renderMap(){
   if(!HAS_L)return;
   if(!MAP){MAP=mkMap("taskMap",{scrollWheelZoom:false});if(window.ResizeObserver)new ResizeObserver(()=>MAP.invalidateSize()).observe($("taskMap"));MLAYER=L.layerGroup().addTo(MAP);MAP.on("focus",()=>MAP.scrollWheelZoom.enable());MAP.on("blur",()=>MAP.scrollWheelZoom.disable())}
-  const act=(state.tasks||[]).filter(t=>!t.done&&t.place).sort((a,b)=>(a.created||0)-(b.created||0));
+  const act=(state.tasks||[]).filter(t=>!t.done&&t.place).sort((a,b)=>tkey(a)-tkey(b));
   const sig=JSON.stringify(act.map(t=>[t.id,t.title,t.place]));
   if(sig===mapSig)return;mapSig=sig;
   MLAYER.clearLayers();MARK={};
@@ -1264,7 +1321,7 @@ $("placeForm").addEventListener("submit",ev=>{ev.preventDefault();
   const place={lat:+PL.point.lat.toFixed(6),lng:+PL.point.lng.toFixed(6),label:PL.point.label||""};
   if(PL.task){const id=PL.task.id;mutate(s=>{const t=s.tasks.find(x=>x.id===id);if(t)t.place=place})}
   else{const title=$("plTitle").value.trim();if(!title)return err("Впишите, что нужно сделать.");
-    mutate(s=>{s.tasks.push({id:uid(),title,created:Date.now(),place})});$("taskInput").value=""}
+    mutate(s=>{s.tasks.push({id:uid(),title,created:Date.now(),ord:nextOrd(),place})});$("taskInput").value=""}
   ui.fitNext=true;mapSig="";closePlace();render();
 });
 function alertMsg(){$("mapNote").textContent="карта не загрузилась — обновите страницу"}
