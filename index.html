@@ -833,7 +833,7 @@ function renderCal(P){
     const pay=list.some(e=>e.type==="salary"&&e.status!=="skip");
     const open=ui.open.has(ds);
     const cls=[open?"day open":"day",ds<TODAY?"past":"",ds===TODAY?"today":"",pay?"pay":""].join(" ");
-    const chips=list.map((e,i)=>`<div class="chip ${e.amount>0?"in":""} ${e.status?"done":""} ${i>=3?"x3":""} ${i>=2?"x2":""}" title="${esc(e.name)}: ${moneyS(e.amount,e.cur)}">${gdot(e.amount<0?e.group:"income")}<span class="nm">${esc(e.name)}</span><span class="am num">${nf.format(Math.round(Math.abs(e.amount)))}${e.cur!==D()?`<span class="sym">${SYM[e.cur]}</span>`:""}</span></div>`).join("");
+    const chips=list.map((e,i)=>`<div class="chip ${e.amount>0?"in":""} ${e.status?"done":""} ${i>=3?"x3":""} ${i>=2?"x2":""}" title="${esc(e.name)}: ${moneyS(e.amount,e.cur)}">${gdot(e.amount<0?e.group:"income")}<span class="nm">${esc(e.name)}</span><span class="am num">${nf.format(Math.round(Math.abs(e.amount)))}<span class="sym">${SYM[e.cur]}</span></span></div>`).join("");
     let spentEur=0;for(const e of list)if(e.amount<0&&e.status!=="skip")spentEur-=conv(e.amount,e.cur,"EUR");
     const balTxt=ds>=TODAY&&P.eod[ds]!=null?`<span class="bal ${P.eod[ds]<0?"neg":"pos"}" title="Остаток на вечер">${nf.format(Math.round(P.eod[ds]))}</span>`:"";
     const spTxt=spentEur>0?`<span class="spent" title="Расходы за день, EUR">−${nf.format(Math.round(spentEur))} €</span>`:"<span></span>";
